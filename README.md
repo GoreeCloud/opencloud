@@ -26,7 +26,7 @@ python3 opencloud_cli.py put 'Scratch/example.md' ./edited.md --etag '"current-e
 python3 opencloud_cli.py delete 'Scratch/example.md' --etag '"current-etag"' --confirm
 ```
 
-Uploads and responses are limited to 8 MiB. Local downloads never overwrite an existing file. Create-only PUT uses If-None-Match; updates and file-only deletion require a strong ETag. Verify real-server enforcement before use. No recursive deletion. The separate `download` command streams larger files without buffering the full response. Default ceiling: 1 GiB; use `--max-bytes` to change it. It validates length or an independently supplied `--sha256`, supports an optional strong `--etag`, and publishes using an atomic no-overwrite hard link. Requires a filesystem supporting hard links. Failed transfers clean up temporary files; abrupt process termination can leave a private temporary file. No upload streaming or transfer resume yet.
+The original buffered put/get and metadata responses are limited to 8 MiB. Local downloads never overwrite an existing file. Create-only PUT uses If-None-Match; updates and file-only deletion require a strong ETag. Verify real-server enforcement before use. No recursive deletion. The separate `download` command streams larger files without buffering the full response. Default ceiling: 1 GiB; use `--max-bytes` to change it. It validates length or an independently supplied `--sha256`, supports an optional strong `--etag`, and publishes using an atomic no-overwrite hard link. Requires a filesystem supporting hard links. Failed transfers clean up temporary files; abrupt process termination can leave a private temporary file. No transfer resume yet.
 
 ```sh
 python3 opencloud_cli.py download 'Scratch/example.bin' ./example.bin --max-bytes 2147483648
@@ -45,3 +45,22 @@ python3 -m unittest discover -s tests -v
 ```
 
 See LIVE-VALIDATION.md for release gates. Mock tests do not prove real-server compatibility. No family data or credentials belong in this repository.
+
+## Experimental streaming uploads
+
+After live synthetic precondition validation, the explicit-confirmation upload command can send a regular local file via a private temporary snapshot. Default ceiling is 1 GiB. It uses a fixed Content-Length, create-only If-None-Match or an optional strong ETag (preflight metadata and If-Match). The host needs POSIX safe-open support and temporary storage sufficient for the snapshot; use encrypted temporary storage for sensitive data. The returned digest describes the sent snapshot, not independently verified remote content. Check remote contents and metadata before retrying an ambiguous failure. No automatic retries.
+
+```sh
+python3 opencloud_cli.py upload 'Scratch/example.bin' ./example.bin --confirm
+```
+
+## Offline synchronization planning
+
+Each input manifest is a JSON object mapping root-relative file names to independently verified SHA-256 digests. Use a complete, consistent base (last verified common state), local and remote snapshot; incomplete manifests are unsafe to interpret as absence. No file contents, server credentials or network access are needed. The planner only prints review recommendations, flags concurrent edits, deletion/edit conflicts, case/Unicode and file/directory collisions. It never executes changes. Duplicate detection groups equal digests, not file names or size.
+
+```sh
+python3 opencloud_sync.py plan base.json local.json remote.json
+python3 opencloud_sync.py duplicates local.json
+```
+
+Keep manifests private. Do not commit manifests containing family file names. Automatic manifest acquisition, conflict resolution execution and resumable uploads remain future work.

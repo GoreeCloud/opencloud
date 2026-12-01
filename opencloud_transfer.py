@@ -1,10 +1,11 @@
-"""Bounded, atomic WebDAV downloads. No third-party dependencies."""
+"""Bounded WebDAV transfers. No third-party dependencies."""
 import hashlib
 import hmac
 import os
 from pathlib import Path
 import re
 import tempfile
+import stat
 import urllib.request
 
 from opencloud_cli import segments, validate_etag
@@ -82,3 +83,58 @@ def download(client, path, destination, *, max_bytes=DEFAULT_MAX_BYTES,
     finally:
         if temporary is not None:
             os.unlink(temporary)
+
+
+def upload(client, path, source, *, max_bytes=DEFAULT_MAX_BYTES, etag=None, confirmed=False):
+    """Send a private, bounded snapshot of a regular file using a conditional PUT.
+
+    Caller must establish server precondition support before use. No retries:
+    a transport failure may mean the remote write actually succeeded.
+    """
+    if not confirmed or not segments(path):
+        raise ValueError('Explicit confirmation and a non-root file path are required')
+    if not isinstance(max_bytes, int) or max_bytes < 1:
+        raise ValueError('Positive byte limit required')
+    if etag is not None:
+        validate_etag(etag)
+    # Fail closed on hosts that cannot refuse a final-component symlink.
+    if not hasattr(os, 'O_NOFOLLOW') or not hasattr(os, 'O_NONBLOCK'):
+        raise ValueError('Safe upload source opening is unsupported on this host')
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(source, flags), 'rb') as src:
+        before = os.fstat(src.fileno())
+        if not stat.S_ISREG(before.st_mode) or before.st_size > max_bytes:
+            raise ValueError('Source must be a regular file within the byte limit')
+        digest = hashlib.sha256()
+        count = 0
+        with tempfile.TemporaryFile(mode='w+b') as snapshot:
+            while True:
+                block = src.read(CHUNK)
+                if not block:
+                    break
+                count += len(block)
+                if count > max_bytes or count > before.st_size:
+                    raise ValueError('Source grew during snapshot')
+                digest.update(block)
+                snapshot.write(block)
+            after = os.fstat(src.fileno())
+            signature = lambda s: (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+            if count != before.st_size or signature(before) != signature(after):
+                raise ValueError('Source changed during snapshot')
+            snapshot.flush()
+            snapshot.seek(0)
+            if etag is not None:
+                info = client.stat(path)
+                if not info['type_known'] or info['directory'] or info['etag'] != etag:
+                    raise ValueError('Destination is not a verified file with the expected ETag')
+            headers = {'Authorization': client.authorization,
+                       'Content-Type': 'application/octet-stream',
+                       'Content-Length': str(count),
+                       **({'If-Match': etag} if etag is not None else {'If-None-Match': '*'})}
+            req = urllib.request.Request(client.url(path), method='PUT', data=snapshot, headers=headers)
+            with client.opener.open(req, timeout=30) as response:
+                if response.status not in (200, 201, 204):
+                    raise ValueError('Unexpected PUT response; inspect destination before retrying')
+                # The server's acknowledgment is not a remote integrity verification.
+                return {'bytes': count, 'sha256': digest.hexdigest(), 'http_status': response.status,
+                        'remote_integrity_verified': False}
