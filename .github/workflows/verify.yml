@@ -33,6 +33,6 @@ jobs:
           import unittest
           suite = unittest.defaultTestLoader.discover('tests')
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.skipped or result.testsRun < 110:
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 129:
               raise SystemExit('Verification failed, skipped tests, or missing regression coverage')
           PY

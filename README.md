@@ -103,3 +103,7 @@ python3 opencloud_cli.py resume-download Scratch/example.bin ./example.bin --eta
 ## Backup verification
 
 `python3 opencloud_recovery.py expected.json actual.json` compares complete independently generated SHA-256 manifests and reports missing, unexpected, mismatched and path-conflicting files. Exit 0 means manifests match, 1 means differences, 2 means invalid input. It does not verify permissions, timestamps, application consistency, retention, or that a backup can actually be restored. It never restores or deletes files. See docs/RECOVERY.md for the recovery drill.
+
+## File activity and incremental backup planning
+
+Compare two complete, independently verified manifests with `python3 opencloud_changes.py activity previous.json current.json` or `python3 opencloud_changes.py incremental-backup previous.json current.json`. Both default to aggregate-only reports; explicitly add `--include-paths` for private relative paths. Activity represents observed differences between snapshots, not an event log or proof of user actions. Incremental plans count new content digests, identify prior content requiring verification, retain removed files in prior generations, and hold new stages when path conflicts exist. They do not create backups, change retention, or authorize writes. Independently verify prior backup objects before reuse. See [tus validation gates](docs/TUS-VALIDATION.md) for the pending resumable upload integration.
