@@ -77,8 +77,15 @@ class Client:
         result = []
         root = urllib.parse.urlsplit(self.root)
         base = urllib.parse.unquote(root.path).rstrip('/') + '/'
+        seen = set()
         for r in tree.findall(DAV+'response'):
             href = r.findtext(DAV+'href', '')
+            if not href or any(ord(c) < 33 or ord(c) == 127 for c in href):
+                raise ValueError('Missing or invalid DAV href')
+            raw_path = urllib.parse.urlsplit(href).path
+            decoded_path = urllib.parse.unquote(raw_path)
+            if any(part in ('.', '..') for part in decoded_path.split('/')) or '\\' in decoded_path:
+                raise ValueError('Ambiguous DAV href')
             u = urllib.parse.urlsplit(urllib.parse.urljoin(self.root, href))
             p = urllib.parse.unquote(u.path)
             if u.scheme != root.scheme or u.netloc != root.netloc or u.query or u.fragment or not (p == base.rstrip('/') or p.startswith(base)):
@@ -88,15 +95,32 @@ class Client:
             requested = segments(path)
             if parts[:len(requested)] != requested or len(parts) > len(requested) + depth:
                 raise ValueError('Unexpected href outside requested depth')
+            if relative in seen:
+                raise ValueError('Duplicate DAV resource')
+            seen.add(relative)
+            properties = {}
             for ps in r.findall(DAV+'propstat'):
                 if ps.findtext(DAV+'status', '').split()[1:2] != ['200']:
                     continue
                 prop = ps.find(DAV+'prop')
-                if prop is not None:
-                    result.append({'path': relative, 'directory': prop.find(DAV+'resourcetype/'+DAV+'collection') is not None,
-                                   'etag': prop.findtext(DAV+'getetag'), 'size': prop.findtext(DAV+'getcontentlength'),
-                                   'modified': prop.findtext(DAV+'getlastmodified'),
-                                   'type_known': prop.find(DAV+'resourcetype') is not None})
+                if prop is None:
+                    continue
+                for child in prop:
+                    if child.tag in properties:
+                        raise ValueError('Duplicate DAV property')
+                    properties[child.tag] = child
+            if not properties:
+                raise ValueError('Resource has no successful DAV properties')
+            rt = properties.get(DAV+'resourcetype')
+            # Unknown resource types must never be treated as ordinary files.
+            known = rt is not None and (len(rt) == 0 or rt.find(DAV+'collection') is not None)
+            def value(name):
+                el = properties.get(DAV+name)
+                return el.text if el is not None else None
+            result.append({'path': relative,
+                           'directory': rt is not None and rt.find(DAV+'collection') is not None,
+                           'etag': value('getetag'), 'size': value('getcontentlength'),
+                           'modified': value('getlastmodified'), 'type_known': known})
         return result
 
     def list(self, path=''):
@@ -107,6 +131,24 @@ class Client:
         if len(rows) != 1 or rows[0]['path'] != path:
             raise ValueError('Missing or ambiguous resource metadata')
         return rows[0]
+
+    def doctor(self, filenames=()):
+        """Check the root and selected immediate children without reading file content."""
+        for name in filenames:
+            if len(segments(name)) != 1:
+                raise ValueError('Doctor accepts immediate-child filenames only')
+        root = self.stat()
+        if not root['type_known'] or not root['directory']:
+            raise ValueError('Configured DAV root is not a verified directory')
+        report = {'root': 'directory', 'files': {}}
+        for name in filenames:
+            try:
+                info = self.stat(name)
+                report['files'][name] = ('file' if info['type_known'] and not info['directory']
+                                          else 'unexpected-resource-type')
+            except urllib.error.HTTPError as exc:
+                report['files'][name] = 'http-' + str(exc.code)
+        return report
 
     def sha256(self, path):
         return hashlib.sha256(self.get(path)).hexdigest()
@@ -146,6 +188,7 @@ def main():
     put = sub.add_parser('put'); put.add_argument('path'); put.add_argument('source'); put.add_argument('--etag')
     mk = sub.add_parser('mkdir'); mk.add_argument('path')
     st = sub.add_parser('stat'); st.add_argument('path', nargs='?', default='')
+    doctor = sub.add_parser('doctor'); doctor.add_argument('filenames', nargs='*')
     sha = sub.add_parser('sha256'); sha.add_argument('path')
     rm = sub.add_parser('delete'); rm.add_argument('path'); rm.add_argument('--etag', required=True); rm.add_argument('--confirm', action='store_true')
     a = parser.parse_args()
@@ -162,6 +205,11 @@ def main():
             c.put(a.path, data, a.etag)
         elif a.action == 'mkdir': c.mkdir(a.path)
         elif a.action == 'stat': print(json.dumps(c.stat(a.path), ensure_ascii=True, indent=2))
+        elif a.action == 'doctor':
+            report = c.doctor(a.filenames)
+            print(json.dumps(report, ensure_ascii=True, indent=2))
+            if any(state != 'file' for state in report['files'].values()):
+                return 1
         elif a.action == 'sha256': print(c.sha256(a.path))
         elif a.action == 'delete': c.delete(a.path, a.etag, confirmed=a.confirm)
     except urllib.error.HTTPError as exc:

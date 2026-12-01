@@ -8,6 +8,12 @@ Python 3.10+ for CLI; Python 3.11+ for MCP. Set OPENCLOUD_DAV_ROOT to the exact 
 
 ## Commands
 
+The `doctor` command performs depth-zero PROPFIND checks on the configured directory and optional immediate-child filenames. It never fetches document contents or modifies data. A nonzero exit means the root or at least one requested file could not be verified. It does not replace a document-content audit or verify write permissions.
+
+```sh
+python3 opencloud_cli.py doctor README.md
+```
+
 ```sh
 python3 opencloud_cli.py list
 python3 opencloud_cli.py stat 'Scratch/example.md'
