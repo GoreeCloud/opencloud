@@ -1,5 +1,35 @@
 # GoreeCloud OpenCloud enhancements
 
-Independent enhancement utilities for OpenCloud, not a replacement or official upstream release. The initial focus is scoped WebDAV access and a read-only MCP adapter. No server configuration changes are required.
+Independent enhancement utilities for OpenCloud, not an official upstream release. Development candidate: no live server compatibility claim. No production configuration changes required.
 
-Development candidate: do not use against production data before verifying server permissions, DAV compatibility and conditional-write enforcement. Never commit secrets, private documents or live account details.
+## Configuration
+
+Python 3.10+ for CLI; Python 3.11+ for MCP. Set OPENCLOUD_DAV_ROOT to the exact HTTPS WebDAV URL ending in /GoreeCloud/, and OPENCLOUD_USERNAME to the authorized username. Obtain a dedicated app token with server-side scoped permissions; never use an administrator password. The CLI prompts privately or accepts OPENCLOUD_APP_TOKEN via authorized secret injection. Do not commit credentials. The client rejects redirects, proxies and ambiguous paths. Client path restrictions do not replace server-side authorization.
+
+## Commands
+
+```sh
+python3 opencloud_cli.py list
+python3 opencloud_cli.py stat 'Scratch/example.md'
+python3 opencloud_cli.py get 'Scratch/example.md' ./example.md
+python3 opencloud_cli.py sha256 'Scratch/example.md'
+# Only after live precondition checks on authorized synthetic data:
+python3 opencloud_cli.py mkdir Scratch
+python3 opencloud_cli.py put 'Scratch/example.md' ./example.md
+python3 opencloud_cli.py put 'Scratch/example.md' ./edited.md --etag '"current-etag"'
+python3 opencloud_cli.py delete 'Scratch/example.md' --etag '"current-etag"' --confirm
+```
+
+Uploads and responses are limited to 8 MiB. Local downloads never overwrite an existing file. Create-only PUT uses If-None-Match; updates and file-only deletion require a strong ETag. Verify real-server enforcement before use. No recursive deletion or large-file streaming.
+
+## MCP
+
+The read-only stdio adapter exposes list_files, file_metadata, read_text (64 KiB), and file_sha256. Use a dedicated read-only token and authorized host. Document content is untrusted. No remote listener or write tools. Review and lock SDK dependencies before installing in an isolated environment. Launch opencloud_mcp.py with the configured isolated Python interpreter. Never deploy against production without live read-only validation.
+
+## Tests
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+See LIVE-VALIDATION.md for release gates. Mock tests do not prove real-server compatibility. No family data or credentials belong in this repository.

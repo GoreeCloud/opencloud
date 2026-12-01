@@ -1,0 +1,15 @@
+# Live validation gates
+
+Use only an authorized synthetic scratch folder in GoreeCloud, with a server-restricted token. Do not access unrelated private resources or log credentials or contents.
+
+1. Verify TLS, exact DAV root, permissions, depth-zero and depth-one PROPFIND.
+2. Create a synthetic file with If-None-Match: * and confirm repeated creation is refused; verify contents unchanged.
+3. Obtain strong ETag A, update with A, obtain B; stale A must be rejected and contents unchanged.
+4. On the synthetic file only, directly test stale If-Match DELETE rejection, then current B deletion and absence. Verify unrelated scratch files are unchanged. Never issue recursive directory deletion.
+5. Verify missing resource type, folders, invalid paths, expired and read-only tokens and redirect rejection. Disable writes if server preconditions fail.
+6. Install reviewed pinned MCP dependencies in an isolated environment; test stdio handshake, exactly four read-only tools, synthetic tool results and error redaction.
+7. Clean up synthetic resources through an authorized client; revoke temporary tokens and record sanitized evidence. Do not claim live validation until gates pass.
+
+## Status
+
+The mock tests are not a live validation. OpenCloud root documentation and task-system synchronization require separately authorized access. No production rollout is implied.

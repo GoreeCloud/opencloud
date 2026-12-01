@@ -1,0 +1,2 @@
+# Review and lock transitive dependencies before production installation.
+mcp==2.0.0

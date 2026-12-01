@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Root-scoped WebDAV helper. No dependencies beyond Python 3.10+."""
+import argparse
+import base64
+import getpass
+import hashlib
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+
+DAV = '{DAV:}'
+LIMIT = 8 * 1024 * 1024
+PROPS = b'''<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getetag/><d:getcontentlength/><d:getlastmodified/></d:prop></d:propfind>'''
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def segments(path):
+    if not isinstance(path, str) or path.startswith('/') or '\\' in path:
+        raise ValueError('Use a relative path inside GoreeCloud')
+    if path == '':
+        return []
+    parts = path.split('/')
+    if any(not p or p in ('.', '..') or '%' in p or any(ord(c) < 32 or ord(c) == 127 for c in p) for p in parts):
+        raise ValueError('Invalid or ambiguous path segment')
+    return parts
+
+
+def validate_etag(etag):
+    if (not isinstance(etag, str) or len(etag) < 2 or etag[0] != '"' or etag[-1] != '"'
+            or any(not (ord(c) == 33 or 35 <= ord(c) <= 126) for c in etag[1:-1])):
+        raise ValueError('Expected a single quoted strong ASCII ETag')
+
+
+class Client:
+    def __init__(self, root, username, token, opener=None):
+        u = urllib.parse.urlsplit(root)
+        if (u.scheme != 'https' or not u.hostname or u.username or u.password or u.query or u.fragment
+                or not u.path.endswith('/GoreeCloud/') or any(ord(c) < 33 for c in root)):
+            raise ValueError('Root must be an HTTPS WebDAV folder URL ending in /GoreeCloud/')
+        decoded = urllib.parse.unquote(u.path)
+        if any(p in ('.', '..') for p in decoded.split('/')) or '\\' in decoded or '%' in decoded or any(ord(c) < 32 for c in decoded):
+            raise ValueError('Ambiguous root URL')
+        if not username or ':' in username or not token:
+            raise ValueError('A username and app token are required')
+        self.root = root
+        self.authorization = 'Basic ' + base64.b64encode(f'{username}:{token}'.encode()).decode()
+        self.opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+    def url(self, path):
+        return self.root + '/'.join(urllib.parse.quote(p, safe='') for p in segments(path))
+
+    def request(self, method, path='', data=None, headers=None, expected=(200,)):
+        req = urllib.request.Request(self.url(path), data=data, method=method,
+                                     headers={'Authorization': self.authorization, **(headers or {})})
+        with self.opener.open(req, timeout=30) as response:
+            if response.status not in expected:
+                raise ValueError(f'Unexpected HTTP status {response.status}')
+            body = response.read(LIMIT + 1)
+            if len(body) > LIMIT:
+                raise ValueError('Response exceeds 8 MiB limit')
+            return body, response.headers
+
+    def _properties(self, path, depth):
+        body, _ = self.request('PROPFIND', path, PROPS, {'Depth': str(depth), 'Content-Type': 'application/xml'}, (207,))
+        if b'<!DOCTYPE' in body.upper() or b'<!ENTITY' in body.upper() or b'\x00' in body:
+            raise ValueError('Unsupported XML declaration or encoding')
+        tree = ET.fromstring(body)
+        if tree.tag != DAV+'multistatus':
+            raise ValueError('Unexpected WebDAV response')
+        result = []
+        root = urllib.parse.urlsplit(self.root)
+        base = urllib.parse.unquote(root.path).rstrip('/') + '/'
+        for r in tree.findall(DAV+'response'):
+            href = r.findtext(DAV+'href', '')
+            u = urllib.parse.urlsplit(urllib.parse.urljoin(self.root, href))
+            p = urllib.parse.unquote(u.path)
+            if u.scheme != root.scheme or u.netloc != root.netloc or u.query or u.fragment or not (p == base.rstrip('/') or p.startswith(base)):
+                raise ValueError('Unexpected href outside configured root')
+            relative = p[len(base):].rstrip('/') if p.startswith(base) else ''
+            parts = segments(relative)
+            requested = segments(path)
+            if parts[:len(requested)] != requested or len(parts) > len(requested) + depth:
+                raise ValueError('Unexpected href outside requested depth')
+            for ps in r.findall(DAV+'propstat'):
+                if ps.findtext(DAV+'status', '').split()[1:2] != ['200']:
+                    continue
+                prop = ps.find(DAV+'prop')
+                if prop is not None:
+                    result.append({'path': relative, 'directory': prop.find(DAV+'resourcetype/'+DAV+'collection') is not None,
+                                   'etag': prop.findtext(DAV+'getetag'), 'size': prop.findtext(DAV+'getcontentlength'),
+                                   'modified': prop.findtext(DAV+'getlastmodified'),
+                                   'type_known': prop.find(DAV+'resourcetype') is not None})
+        return result
+
+    def list(self, path=''):
+        return self._properties(path, 1)
+
+    def stat(self, path=''):
+        rows = self._properties(path, 0)
+        if len(rows) != 1 or rows[0]['path'] != path:
+            raise ValueError('Missing or ambiguous resource metadata')
+        return rows[0]
+
+    def sha256(self, path):
+        return hashlib.sha256(self.get(path)).hexdigest()
+
+    def delete(self, path, etag, *, confirmed=False):
+        if not confirmed or not segments(path):
+            raise ValueError('Explicit confirmation and a non-root path are required')
+        validate_etag(etag)
+        info = self.stat(path)
+        if not info['type_known'] or info['directory'] or info['etag'] != etag:
+            raise ValueError('Resource is not a verified file with the expected ETag')
+        self.request('DELETE', path, headers={'If-Match': etag}, expected=(204,))
+
+    def get(self, path):
+        if not segments(path): raise ValueError('A file path is required')
+        return self.request('GET', path)[0]
+
+    def put(self, path, data, etag=None):
+        if not segments(path): raise ValueError('Cannot write the root')
+        if len(data) > LIMIT: raise ValueError('Upload exceeds 8 MiB limit')
+        if etag is not None: validate_etag(etag)
+        headers = {'Content-Type': 'application/octet-stream', **({'If-Match': etag} if etag is not None else {'If-None-Match': '*'})}
+        self.request('PUT', path, data, headers, (200, 201, 204))
+
+    def mkdir(self, path):
+        if not segments(path): raise ValueError('Cannot create the root')
+        self.request('MKCOL', path, expected=(201,))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', default=os.environ.get('OPENCLOUD_DAV_ROOT'))
+    parser.add_argument('--username', default=os.environ.get('OPENCLOUD_USERNAME'))
+    sub = parser.add_subparsers(dest='action', required=True)
+    ls = sub.add_parser('list'); ls.add_argument('path', nargs='?', default='')
+    get = sub.add_parser('get'); get.add_argument('path'); get.add_argument('destination')
+    put = sub.add_parser('put'); put.add_argument('path'); put.add_argument('source'); put.add_argument('--etag')
+    mk = sub.add_parser('mkdir'); mk.add_argument('path')
+    st = sub.add_parser('stat'); st.add_argument('path', nargs='?', default='')
+    sha = sub.add_parser('sha256'); sha.add_argument('path')
+    rm = sub.add_parser('delete'); rm.add_argument('path'); rm.add_argument('--etag', required=True); rm.add_argument('--confirm', action='store_true')
+    a = parser.parse_args()
+    try:
+        if not a.root or not a.username: raise ValueError('Set OPENCLOUD_DAV_ROOT and OPENCLOUD_USERNAME')
+        token = os.environ.get('OPENCLOUD_APP_TOKEN') or getpass.getpass('OpenCloud app token: ')
+        c = Client(a.root, a.username, token)
+        if a.action == 'list': print(json.dumps(c.list(a.path), ensure_ascii=True, indent=2))
+        elif a.action == 'get':
+            data = c.get(a.path)
+            with open(a.destination, 'xb') as f: f.write(data)
+        elif a.action == 'put':
+            with open(a.source, 'rb') as f: data = f.read(LIMIT+1)
+            c.put(a.path, data, a.etag)
+        elif a.action == 'mkdir': c.mkdir(a.path)
+        elif a.action == 'stat': print(json.dumps(c.stat(a.path), ensure_ascii=True, indent=2))
+        elif a.action == 'sha256': print(c.sha256(a.path))
+        elif a.action == 'delete': c.delete(a.path, a.etag, confirmed=a.confirm)
+    except urllib.error.HTTPError as exc:
+        print(f'OpenCloud request failed: HTTP {exc.code}', file=sys.stderr); return 1
+    except (OSError, ValueError, ET.ParseError) as exc:
+        print(f'Operation failed ({type(exc).__name__}); check configuration, path, and permissions.', file=sys.stderr); return 1
+    return 0
+
+if __name__ == '__main__':
+    sys.exit(main())
