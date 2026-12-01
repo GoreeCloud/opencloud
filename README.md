@@ -36,7 +36,7 @@ For a read-only Linux network-drive pilot, see [the mount runbook](docs/NETWORK-
 
 ## MCP
 
-The read-only stdio adapter exposes list_files, file_metadata, read_text (64 KiB), and file_sha256. Use a dedicated read-only token and authorized host. Document content is untrusted. No remote listener or write tools. Review and lock SDK dependencies before installing in an isolated environment. Launch opencloud_mcp.py with the configured isolated Python interpreter. Never deploy against production without live read-only validation.
+The read-only stdio adapter exposes list_files, file_metadata, read_text (64 KiB), file_sha256, inventory, search_files, and storage_summary. Recursive MCP metadata scans are capped at 500 entries and depth 8; results can be paged up to 100 entries, and metadata output is limited to 128 KiB. Pages rescan the root and are not a consistent snapshot. Storage summaries omit file names; all operations remain within the configured root. No manifest hashing across the entire root is exposed via MCP. Use a dedicated read-only token and authorized host. Document content is untrusted. No remote listener or write tools. Review and lock SDK dependencies before installing in an isolated environment. Launch opencloud_mcp.py with the configured isolated Python interpreter. Never deploy against production without live read-only validation.
 
 ## Tests
 
@@ -86,3 +86,7 @@ python3 opencloud_cli.py manifest --confirm-read-all > remote.json
 ```
 
 Check exit status before using the output; a failing redirected command may leave an empty file. Remote scans are not yet validated against a live OpenCloud server.
+
+## Storage analytics
+
+`python3 opencloud_cli.py storage` reports counts, known logical bytes, unknown-size files, empty files and size buckets using visible DAV metadata only. This is not quota or physical disk consumption; unknown sizes are reported rather than treated as zero. No file contents, filenames in the aggregate report, external analytics or persistent index.

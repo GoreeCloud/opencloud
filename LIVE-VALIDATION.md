@@ -7,9 +7,11 @@ Use only an authorized synthetic scratch folder in GoreeCloud, with a server-res
 3. Obtain strong ETag A, update with A, obtain B; stale A must be rejected and contents unchanged.
 4. On the synthetic file only, directly test stale If-Match DELETE rejection, then current B deletion and absence. Verify unrelated scratch files are unchanged. Never issue recursive directory deletion.
 5. Verify missing resource type, folders, invalid paths, expired and read-only tokens and redirect rejection. Disable writes if server preconditions fail.
-6. Install reviewed pinned MCP dependencies in an isolated environment; test stdio handshake, exactly four read-only tools, synthetic tool results and error redaction.
+6. Install reviewed pinned MCP dependencies in an isolated environment; test stdio handshake, exactly seven read-only tools, synthetic tool results and error redaction.
 7. Clean up synthetic resources through an authorized client; revoke temporary tokens and record sanitized evidence. Do not claim live validation until gates pass.
 
 ## Status
 
 The mock tests are not a live validation. OpenCloud root documentation and task-system synchronization require separately authorized access. No production rollout is implied.
+
+8. Verify inventory, search and storage summaries against an authorized known synthetic directory tree. Check limits, missing metadata and access-denied responses. Do not interpret logical file bytes as physical usage or quota.

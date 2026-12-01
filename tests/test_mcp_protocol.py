@@ -13,7 +13,7 @@ class Fixture:
     def list(self, path):
         if path != '':
             raise ValueError('Invalid fixture path')
-        return [self.stat('example.txt')]
+        return [{'path':'','directory':True,'type_known':True},self.stat('example.txt')]
     def stat(self, path):
         if path != 'example.txt':
             raise ValueError('Invalid fixture path')
@@ -35,13 +35,16 @@ class Protocol(unittest.TestCase):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     tools = (await session.list_tools()).tools
-                    self.assertEqual({t.name for t in tools}, {'list_files', 'file_metadata', 'read_text', 'file_sha256'})
-                    self.assertTrue(all(t.annotations and t.annotations.read_only_hint for t in tools))
+                    self.assertEqual({t.name for t in tools}, {'list_files', 'file_metadata', 'read_text', 'file_sha256', 'inventory', 'search_files', 'storage_summary'})
+                    self.assertTrue(all(t.annotations and t.annotations.read_only_hint and t.annotations.destructive_hint is False for t in tools))
                     for name, args, expected in [
                         ('list_files', {}, 'example.txt'),
                         ('file_metadata', {'path': 'example.txt'}, 'example.txt'),
                         ('read_text', {'path': 'example.txt'}, 'hello'),
                         ('file_sha256', {'path': 'example.txt'}, hashlib.sha256(b'hello').hexdigest()),
+                        ('inventory', {}, 'example.txt'),
+                        ('search_files', {'query':'example','extension':'txt'}, 'example.txt'),
+                        ('storage_summary', {}, 'known_logical_bytes'),
                     ]:
                         result = await session.call_tool(name, args)
                         self.assertFalse(result.is_error)

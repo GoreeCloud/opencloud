@@ -183,7 +183,7 @@ def main():
     parser.add_argument('--root', default=os.environ.get('OPENCLOUD_DAV_ROOT'))
     parser.add_argument('--username', default=os.environ.get('OPENCLOUD_USERNAME'))
     sub = parser.add_subparsers(dest='action', required=True)
-    for action in ('inventory', 'search', 'manifest'):
+    for action in ('inventory', 'search', 'manifest', 'storage'):
         inv = sub.add_parser(action)
         inv.add_argument('--max-entries',type=int,default=2000)
         inv.add_argument('--max-depth',type=int,default=16)
@@ -213,7 +213,7 @@ def main():
         token = os.environ.get('OPENCLOUD_APP_TOKEN') or getpass.getpass('OpenCloud app token: ')
         c = Client(a.root, a.username, token)
         if a.action == 'list': print(json.dumps(c.list(a.path), ensure_ascii=True, indent=2))
-        elif a.action in ('inventory','search','manifest'):
+        elif a.action in ('inventory','search','manifest','storage'):
             from opencloud_inventory import remote_inventory, remote_manifest, find_files, manifest_bytes
             opts = dict(max_entries=a.max_entries,max_depth=a.max_depth)
             if a.action == 'manifest':
@@ -222,6 +222,9 @@ def main():
                 rows = remote_inventory(c,**opts)
                 if a.action == 'search':
                     rows = find_files(rows,a.query,extension=a.extension)
+                if a.action == 'storage':
+                    from opencloud_analytics import storage_summary
+                    rows = storage_summary(rows)
                 print(json.dumps(rows,ensure_ascii=True,indent=2))
         elif a.action == 'get':
             data = c.get(a.path)

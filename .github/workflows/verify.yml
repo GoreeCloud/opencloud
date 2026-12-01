@@ -27,4 +27,12 @@ jobs:
           .venv/bin/python -m pip install --only-binary=:all: --require-hashes --index-url https://pypi.org/simple -r requirements-mcp-linux-x86_64-py312.lock
           .venv/bin/python -m pip check
       - name: Run CLI and synthetic MCP protocol tests
-        run: .venv/bin/python -m unittest discover -s tests -v
+        run: |
+          .venv/bin/python -c 'from mcp.server import MCPServer; from importlib.metadata import version; assert version("mcp") == "2.0.0"'
+          .venv/bin/python - <<'PY'
+          import unittest
+          suite = unittest.defaultTestLoader.discover('tests')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.skipped or result.testsRun < 97:
+              raise SystemExit('Verification failed, skipped tests, or missing regression coverage')
+          PY
