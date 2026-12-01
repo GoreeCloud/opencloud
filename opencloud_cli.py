@@ -185,6 +185,8 @@ def main():
     sub = parser.add_subparsers(dest='action', required=True)
     ls = sub.add_parser('list'); ls.add_argument('path', nargs='?', default='')
     get = sub.add_parser('get'); get.add_argument('path'); get.add_argument('destination')
+    stream = sub.add_parser('download'); stream.add_argument('path'); stream.add_argument('destination')
+    stream.add_argument('--max-bytes', type=int, default=1024**3); stream.add_argument('--sha256'); stream.add_argument('--etag')
     put = sub.add_parser('put'); put.add_argument('path'); put.add_argument('source'); put.add_argument('--etag')
     mk = sub.add_parser('mkdir'); mk.add_argument('path')
     st = sub.add_parser('stat'); st.add_argument('path', nargs='?', default='')
@@ -200,6 +202,10 @@ def main():
         elif a.action == 'get':
             data = c.get(a.path)
             with open(a.destination, 'xb') as f: f.write(data)
+        elif a.action == 'download':
+            from opencloud_transfer import download
+            print(json.dumps(download(c, a.path, a.destination, max_bytes=a.max_bytes,
+                                      expected_sha256=a.sha256, etag=a.etag)))
         elif a.action == 'put':
             with open(a.source, 'rb') as f: data = f.read(LIMIT+1)
             c.put(a.path, data, a.etag)

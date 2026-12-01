@@ -26,7 +26,13 @@ python3 opencloud_cli.py put 'Scratch/example.md' ./edited.md --etag '"current-e
 python3 opencloud_cli.py delete 'Scratch/example.md' --etag '"current-etag"' --confirm
 ```
 
-Uploads and responses are limited to 8 MiB. Local downloads never overwrite an existing file. Create-only PUT uses If-None-Match; updates and file-only deletion require a strong ETag. Verify real-server enforcement before use. No recursive deletion or large-file streaming.
+Uploads and responses are limited to 8 MiB. Local downloads never overwrite an existing file. Create-only PUT uses If-None-Match; updates and file-only deletion require a strong ETag. Verify real-server enforcement before use. No recursive deletion. The separate `download` command streams larger files without buffering the full response. Default ceiling: 1 GiB; use `--max-bytes` to change it. It validates length or an independently supplied `--sha256`, supports an optional strong `--etag`, and publishes using an atomic no-overwrite hard link. Requires a filesystem supporting hard links. Failed transfers clean up temporary files; abrupt process termination can leave a private temporary file. No upload streaming or transfer resume yet.
+
+```sh
+python3 opencloud_cli.py download 'Scratch/example.bin' ./example.bin --max-bytes 2147483648
+```
+
+For a read-only Linux network-drive pilot, see [the mount runbook](docs/NETWORK-DRIVE.md).
 
 ## MCP
 
