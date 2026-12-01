@@ -15,3 +15,6 @@ Use only an authorized synthetic scratch folder in GoreeCloud, with a server-res
 The mock tests are not a live validation. OpenCloud root documentation and task-system synchronization require separately authorized access. No production rollout is implied.
 
 8. Verify inventory, search and storage summaries against an authorized known synthetic directory tree. Check limits, missing metadata and access-denied responses. Do not interpret logical file bytes as physical usage or quota.
+
+9. On synthetic data, verify strong ETag and exact HTTP 206 ranges, interrupted download resume, final trusted digest and refusal of full or stale range responses. No production resumable transfer claim before this passes.
+10. Perform an isolated backup restore drill and compare independently acquired manifests; separately verify metadata and application consistency.

@@ -26,7 +26,7 @@ python3 opencloud_cli.py put 'Scratch/example.md' ./edited.md --etag '"current-e
 python3 opencloud_cli.py delete 'Scratch/example.md' --etag '"current-etag"' --confirm
 ```
 
-The original buffered put/get and metadata responses are limited to 8 MiB. Local downloads never overwrite an existing file. Create-only PUT uses If-None-Match; updates and file-only deletion require a strong ETag. Verify real-server enforcement before use. No recursive deletion. The separate `download` command streams larger files without buffering the full response. Default ceiling: 1 GiB; use `--max-bytes` to change it. It validates length or an independently supplied `--sha256`, supports an optional strong `--etag`, and publishes using an atomic no-overwrite hard link. Requires a filesystem supporting hard links. Failed transfers clean up temporary files; abrupt process termination can leave a private temporary file. No transfer resume yet.
+The original buffered put/get and metadata responses are limited to 8 MiB. Local downloads never overwrite an existing file. Create-only PUT uses If-None-Match; updates and file-only deletion require a strong ETag. Verify real-server enforcement before use. No recursive deletion. The separate `download` command streams larger files without buffering the full response. Default ceiling: 1 GiB; use `--max-bytes` to change it. It validates length or an independently supplied `--sha256`, supports an optional strong `--etag`, and publishes using an atomic no-overwrite hard link. Requires a filesystem supporting hard links. Failed transfers clean up temporary files; abrupt process termination can leave a private temporary file. See experimental resumable downloads below.
 
 ```sh
 python3 opencloud_cli.py download 'Scratch/example.bin' ./example.bin --max-bytes 2147483648
@@ -90,3 +90,16 @@ Check exit status before using the output; a failing redirected command may leav
 ## Storage analytics
 
 `python3 opencloud_cli.py storage` reports counts, known logical bytes, unknown-size files, empty files and size buckets using visible DAV metadata only. This is not quota or physical disk consumption; unknown sizes are reported rather than treated as zero. No file contents, filenames in the aggregate report, external analytics or persistent index.
+
+## Experimental resumable downloads
+
+Use a strong ETag and independently trusted SHA-256 digest for the same remote version. Start with a new destination inside a trusted private local directory. Re-run with --resume only after interruption, using the identical path, destination, ETag and digest. The private .opencloud-part file contains plaintext and should be on encrypted storage. Each request uses a bounded range with If-Match; exact 206 response, offsets, length and ETag are required. The complete digest is checked before atomic no-overwrite publication. No automatic retry or fallback to full GET. A mismatched partial is retained; review and remove it explicitly before starting fresh. Requires POSIX file locking and hard links. Server range behavior is not yet live-validated. Resumable uploads remain unimplemented.
+
+```sh
+python3 opencloud_cli.py resume-download Scratch/example.bin ./example.bin --etag '"verified-etag"' --sha256 "$EXPECTED_SHA256"
+# After interruption, repeat the same command with --resume.
+```
+
+## Backup verification
+
+`python3 opencloud_recovery.py expected.json actual.json` compares complete independently generated SHA-256 manifests and reports missing, unexpected, mismatched and path-conflicting files. Exit 0 means manifests match, 1 means differences, 2 means invalid input. It does not verify permissions, timestamps, application consistency, retention, or that a backup can actually be restored. It never restores or deletes files. See docs/RECOVERY.md for the recovery drill.
