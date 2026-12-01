@@ -183,6 +183,15 @@ def main():
     parser.add_argument('--root', default=os.environ.get('OPENCLOUD_DAV_ROOT'))
     parser.add_argument('--username', default=os.environ.get('OPENCLOUD_USERNAME'))
     sub = parser.add_subparsers(dest='action', required=True)
+    for action in ('inventory', 'search', 'manifest'):
+        inv = sub.add_parser(action)
+        inv.add_argument('--max-entries',type=int,default=2000)
+        inv.add_argument('--max-depth',type=int,default=16)
+        if action == 'search':
+            inv.add_argument('query'); inv.add_argument('--extension')
+        if action == 'manifest':
+            inv.add_argument('--max-bytes',type=int,default=64*1024*1024)
+            inv.add_argument('--confirm-read-all',action='store_true')
     ls = sub.add_parser('list'); ls.add_argument('path', nargs='?', default='')
     get = sub.add_parser('get'); get.add_argument('path'); get.add_argument('destination')
     stream = sub.add_parser('download'); stream.add_argument('path'); stream.add_argument('destination')
@@ -199,9 +208,21 @@ def main():
     a = parser.parse_args()
     try:
         if not a.root or not a.username: raise ValueError('Set OPENCLOUD_DAV_ROOT and OPENCLOUD_USERNAME')
+        if a.action == 'manifest' and not a.confirm_read_all:
+            raise ValueError('Explicit consent to read every file is required')
         token = os.environ.get('OPENCLOUD_APP_TOKEN') or getpass.getpass('OpenCloud app token: ')
         c = Client(a.root, a.username, token)
         if a.action == 'list': print(json.dumps(c.list(a.path), ensure_ascii=True, indent=2))
+        elif a.action in ('inventory','search','manifest'):
+            from opencloud_inventory import remote_inventory, remote_manifest, find_files, manifest_bytes
+            opts = dict(max_entries=a.max_entries,max_depth=a.max_depth)
+            if a.action == 'manifest':
+                print(manifest_bytes(remote_manifest(c,max_bytes=a.max_bytes,**opts)))
+            else:
+                rows = remote_inventory(c,**opts)
+                if a.action == 'search':
+                    rows = find_files(rows,a.query,extension=a.extension)
+                print(json.dumps(rows,ensure_ascii=True,indent=2))
         elif a.action == 'get':
             data = c.get(a.path)
             with open(a.destination, 'xb') as f: f.write(data)

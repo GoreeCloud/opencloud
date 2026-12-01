@@ -63,4 +63,26 @@ python3 opencloud_sync.py plan base.json local.json remote.json
 python3 opencloud_sync.py duplicates local.json
 ```
 
-Keep manifests private. Do not commit manifests containing family file names. Automatic manifest acquisition, conflict resolution execution and resumable uploads remain future work.
+Keep manifests private. Do not commit manifests containing family file names. Conflict resolution execution and resumable uploads remain future work.
+
+## Bounded inventory, filename search and manifest generation
+
+Metadata-only remote inventory and search stay within the configured DAV root. Scans are bounded by entry count and depth; incomplete or ambiguous listings fail without producing a partial inventory.
+
+```sh
+python3 opencloud_cli.py inventory
+python3 opencloud_cli.py search report --extension pdf
+```
+
+The offline local manifest generator requires an explicit authorized POSIX directory. It refuses symlinks, special files, filesystem boundaries and detected changes. Remote manifest generation explicitly requires consent to read all file contents within the configured root; it checks strong ETags, sizes, byte limits and a second metadata pass. Both default to 2,000 entries, depth 16 and 64 MiB total hashed bytes. The remote per-file limit remains 8 MiB. Limits fail rather than omit entries. Neither scan is an atomic snapshot: quiesce writers, independently verify completeness and use a matching root before using manifests as synchronization baselines. Mounts on the same filesystem and changes after a file is read may evade detection. Do not use unverified manifests to execute writes.
+
+```sh
+# Use private storage outside the scanned directory, restrictive permissions,
+# and a new output filename; never publish family manifests.
+umask 077
+set -C
+python3 opencloud_inventory.py /path/to/authorized-local-root > local.json
+python3 opencloud_cli.py manifest --confirm-read-all > remote.json
+```
+
+Check exit status before using the output; a failing redirected command may leave an empty file. Remote scans are not yet validated against a live OpenCloud server.
