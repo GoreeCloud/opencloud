@@ -1,0 +1,30 @@
+name: Verify OpenCloud enhancements
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact revision without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --no-tags --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install hash-locked SDK in virtual environment
+        run: |
+          python3.12 -m venv .venv
+          .venv/bin/python -m pip install --only-binary=:all: --require-hashes --index-url https://pypi.org/simple -r requirements-mcp-linux-x86_64-py312.lock
+          .venv/bin/python -m pip check
+      - name: Run CLI and synthetic MCP protocol tests
+        run: .venv/bin/python -m unittest discover -s tests -v
