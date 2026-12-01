@@ -36,7 +36,7 @@ class Protocol(unittest.TestCase):
                     await session.initialize()
                     tools = (await session.list_tools()).tools
                     self.assertEqual({t.name for t in tools}, {'list_files', 'file_metadata', 'read_text', 'file_sha256'})
-                    self.assertTrue(all(t.annotations and t.annotations.readOnlyHint for t in tools))
+                    self.assertTrue(all(t.annotations and t.annotations.read_only_hint for t in tools))
                     for name, args, expected in [
                         ('list_files', {}, 'example.txt'),
                         ('file_metadata', {'path': 'example.txt'}, 'example.txt'),
@@ -44,10 +44,10 @@ class Protocol(unittest.TestCase):
                         ('file_sha256', {'path': 'example.txt'}, hashlib.sha256(b'hello').hexdigest()),
                     ]:
                         result = await session.call_tool(name, args)
-                        self.assertFalse(result.isError)
+                        self.assertFalse(result.is_error)
                         self.assertIn(expected, str(result))
                     error = await session.call_tool('read_text', {'path': '../outside'})
-                    self.assertTrue(error.isError)
+                    self.assertTrue(error.is_error)
                     self.assertNotIn('Invalid fixture path', str(error))
         asyncio.run(asyncio.wait_for(exercise(), timeout=20))
 
