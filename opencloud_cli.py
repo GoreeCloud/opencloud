@@ -51,12 +51,24 @@ class Client:
             raise ValueError('A username and app token are required')
         self.root = root
         self.authorization = 'Basic ' + base64.b64encode(f'{username}:{token}'.encode()).decode()
+        self._injected_transport = opener is not None
         self.opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
     def url(self, path):
         return self.root + '/'.join(urllib.parse.quote(p, safe='') for p in segments(path))
 
+    def require_mutation_transport(self):
+        """Live writes are withheld: conditional create/delete are not reliable on all servers.
+
+        Explicitly injected transports support synthetic protocol fixtures only;
+        this is not a server authorization boundary. Never inject a live opener.
+        """
+        if not self._injected_transport:
+            raise ValueError('Live writes unavailable in this prototype; use the qualified operator client')
+
     def request(self, method, path='', data=None, headers=None, expected=(200,)):
+        if method not in ('GET', 'HEAD', 'PROPFIND'):
+            self.require_mutation_transport()
         req = urllib.request.Request(self.url(path), data=data, method=method,
                                      headers={'Authorization': self.authorization, **(headers or {})})
         with self.opener.open(req, timeout=30) as response:
@@ -154,6 +166,7 @@ class Client:
         return hashlib.sha256(self.get(path)).hexdigest()
 
     def delete(self, path, etag, *, confirmed=False):
+        self.require_mutation_transport()
         if not confirmed or not segments(path):
             raise ValueError('Explicit confirmation and a non-root path are required')
         validate_etag(etag)
@@ -167,6 +180,7 @@ class Client:
         return self.request('GET', path)[0]
 
     def put(self, path, data, etag=None):
+        self.require_mutation_transport()
         if not segments(path): raise ValueError('Cannot write the root')
         if len(data) > LIMIT: raise ValueError('Upload exceeds 8 MiB limit')
         if etag is not None: validate_etag(etag)
@@ -174,6 +188,7 @@ class Client:
         self.request('PUT', path, data, headers, (200, 201, 204))
 
     def mkdir(self, path):
+        self.require_mutation_transport()
         if not segments(path): raise ValueError('Cannot create the root')
         self.request('MKCOL', path, expected=(201,))
 
@@ -209,6 +224,9 @@ def main():
     sha = sub.add_parser('sha256'); sha.add_argument('path')
     rm = sub.add_parser('delete'); rm.add_argument('path'); rm.add_argument('--etag', required=True); rm.add_argument('--confirm', action='store_true')
     a = parser.parse_args()
+    if a.action in ('put', 'upload', 'mkdir', 'delete'):
+        print('Live writes unavailable in this prototype; use the qualified operator client.', file=sys.stderr)
+        return 2
     try:
         if not a.root or not a.username: raise ValueError('Set OPENCLOUD_DAV_ROOT and OPENCLOUD_USERNAME')
         if a.action == 'manifest' and not a.confirm_read_all:

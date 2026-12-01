@@ -88,9 +88,10 @@ def download(client, path, destination, *, max_bytes=DEFAULT_MAX_BYTES,
 def upload(client, path, source, *, max_bytes=DEFAULT_MAX_BYTES, etag=None, confirmed=False):
     """Send a private, bounded snapshot of a regular file using a conditional PUT.
 
-    Caller must establish server precondition support before use. No retries:
+    Synthetic injected transports only; live writes are withheld. No retries:
     a transport failure may mean the remote write actually succeeded.
     """
+    client.require_mutation_transport()
     if not confirmed or not segments(path):
         raise ValueError('Explicit confirmation and a non-root file path are required')
     if not isinstance(max_bytes, int) or max_bytes < 1:

@@ -12,7 +12,7 @@ Use only an authorized synthetic scratch folder in GoreeCloud, with a server-res
 
 ## Status
 
-The mock tests are not a live validation. OpenCloud root documentation and task-system synchronization require separately authorized access. No production rollout is implied.
+The normal network transport rejects mutations before sending requests. This repository does not qualify live write behavior. Prior tests on an OpenCloud deployment showed create-only PUT and stale DELETE were not reliably enforced. Use an authorized, reviewed operator client for controlled live tests; never use real documents for negative-write tests. No production rollout is implied.
 
 8. Verify inventory, search and storage summaries against an authorized known synthetic directory tree. Check limits, missing metadata and access-denied responses. Do not interpret logical file bytes as physical usage or quota.
 
