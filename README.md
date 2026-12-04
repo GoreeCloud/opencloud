@@ -104,3 +104,7 @@ python3 opencloud_cli.py resume-download Scratch/example.bin ./example.bin --eta
 ## File activity and incremental backup planning
 
 Compare two complete, independently verified manifests with `python3 opencloud_changes.py activity previous.json current.json` or `python3 opencloud_changes.py incremental-backup previous.json current.json`. Both default to aggregate-only reports; explicitly add `--include-paths` for private relative paths. Activity represents observed differences between snapshots, not an event log or proof of user actions. Incremental plans count new content digests, identify prior content requiring verification, retain removed files in prior generations, and hold new stages when path conflicts exist. They do not create backups, change retention, or authorize writes. Independently verify prior backup objects before reuse. See [tus validation gates](docs/TUS-VALIDATION.md) for the pending resumable upload integration.
+
+## License
+
+Original GoreeCloud-controlled enhancement source and documentation are available under the [MIT License](LICENSE). OpenCloud upstream software, its marks, Python and separately installed dependencies retain their own terms. See [third-party licensing and provenance](THIRD-PARTY-NOTICES.md) for the pinned dependency review and distribution limitations.
