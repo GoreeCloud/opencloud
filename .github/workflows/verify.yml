@@ -21,6 +21,17 @@ jobs:
           git fetch --no-tags --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Verify committed license structure with pinned GoreeCloud checker
+        shell: bash
+        run: |
+          set -euo pipefail
+          review="$(mktemp -d "$RUNNER_TEMP/license-check.XXXXXX")"
+          git -C "$review" init -q
+          git -C "$review" fetch --no-tags --depth=1 https://github.com/GoreeCloud/.github.git 8a7dc9e65a5b0e67480c24386040215a53627592
+          test "$(git -C "$review" rev-parse FETCH_HEAD)" = 8a7dc9e65a5b0e67480c24386040215a53627592
+          git -C "$review" show FETCH_HEAD:scripts/license_structure.py > "$review/check.py"
+          test "$(git hash-object "$review/check.py")" = e799948f078eafe346890e1bbf9ebfcfc0dafe3d
+          python3 -I "$review/check.py" "$GITHUB_WORKSPACE"
       - name: Install hash-locked SDK in virtual environment
         run: |
           python3.12 -m venv .venv
